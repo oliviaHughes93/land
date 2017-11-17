@@ -41,13 +41,12 @@ contract NFT {
   function totalSupply() constant returns (uint);
   function balanceOf(address) constant returns (uint);
 
-  function tokenByIndex(address owner, uint index) constant returns (uint);
+  function tokenOfOwnerByIndex(address owner, uint index) constant returns (uint);
   function ownerOf(uint tokenId) constant returns (address);
 
   function transfer(address to, uint tokenId);
+  function takeOwnership(uint tokenId);
   function approve(address beneficiary, uint tokenId);
-
-  function transferFrom(address from, address to, uint tokenId);
 
   function metadata(uint tokenId) constant returns (string);
 }
@@ -89,11 +88,11 @@ contract BasicNFT is NFT, NFTEvents {
     return _virtualLength[owner];
   }
 
-  function tokenByIndex(address owner, uint index) public constant returns (uint) {
+  function tokenOfOwnerByIndex(address owner, uint index) public constant returns (uint) {
     require(index >= 0 && index < balanceOf(owner));
     return ownedTokens[owner][index];
   }
-  
+
   function getAllTokens(address owner) public constant returns (uint[]) {
     uint size = _virtualLength[owner];
     uint[] memory result = new uint[](size);
@@ -108,12 +107,17 @@ contract BasicNFT is NFT, NFTEvents {
   }
 
   function transfer(address to, uint tokenId) public {
-    require(msg.sender == tokenOwner[tokenId]);
-    return _transfer(msg.sender, to, tokenId);
+    require(tokenOwner[tokenId] == msg.sender || allowedTransfer[tokenId] == msg.sender);
+    return _transfer(tokenOwner[tokenId], to, tokenId);
+  }
+
+  function takeOwnership(uint tokenId) public {
+    require(allowedTransfer[tokenId] == msg.sender);
+    return _transfer(tokenOwner[tokenId], msg.sender, tokenId);
   }
 
   function approve(address beneficiary, uint tokenId) public {
-    require(msg.sender == beneficiary);
+    require(msg.sender == tokenOwner[tokenId]);
 
     if (allowedTransfer[tokenId] != 0) {
       allowedTransfer[tokenId] = 0;
@@ -121,10 +125,6 @@ contract BasicNFT is NFT, NFTEvents {
     }
     allowedTransfer[tokenId] = beneficiary;
     TokenTransferAllowed(tokenId, beneficiary);
-  }
-
-  function transferFrom(address from, address to, uint tokenId) public {
-    return _transfer(from, to, tokenId);
   }
 
   function metadata(uint tokenId) constant public returns (string) {
@@ -138,8 +138,6 @@ contract BasicNFT is NFT, NFTEvents {
   }
 
   function _transfer(address from, address to, uint tokenId) internal {
-    require(tokenOwner[tokenId] == from || allowedTransfer[tokenId] == from);
-
     allowedTransfer[tokenId] = 0;
     _removeTokenFrom(from, tokenId);
     _addTokenTo(to, tokenId);
@@ -214,12 +212,12 @@ contract LANDToken is Ownable, BasicNFT {
     return transfer(to, buildTokenId(x, y));
   }
 
-  function approveLandTransfer(address to, uint x, uint y) public {
-    return approve(to, buildTokenId(x, y));
+  function takeLand(uint x, uint y) public {
+    return takeOwnership(buildTokenId(x, y));
   }
 
-  function transferLandFrom(address from, address to, uint x, uint y) public {
-    return transferFrom(from, to, buildTokenId(x, y));
+  function approveLandTransfer(address to, uint x, uint y) public {
+    return approve(to, buildTokenId(x, y));
   }
 
   function landMetadata(uint x, uint y) constant public returns (string) {
@@ -228,6 +226,12 @@ contract LANDToken is Ownable, BasicNFT {
 
   function updateLandMetadata(uint x, uint y, string _metadata) public {
     return updateTokenMetadata(buildTokenId(x, y), _metadata);
+  }
+
+  function updateManyLandMetadata(uint[] x, uint[] y, string _metadata) public {
+    for (uint i = 0; i < x.length; i++) {
+      updateTokenMetadata(buildTokenId(x[i], y[i]), _metadata);
+    }
   }
 
   function claimForgottenParcel(address beneficiary, uint tokenId) onlyOwner public {
